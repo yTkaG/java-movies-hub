@@ -257,7 +257,7 @@ public class MoviesApiTest {
 
     @Test
     void addMovie_whenYearTooFarInFuture_returns422() throws Exception {
-        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + (Year.now().getValue() + 1) +"}";
+        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + (Year.now().getValue() + 1) + "}";
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(BASE + "/movies"))
                 .header("Content-Type", "application/json")

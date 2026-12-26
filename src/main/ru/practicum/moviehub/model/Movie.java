@@ -1,7 +1,7 @@
 package ru.practicum.moviehub.model;
 
 public class Movie {
-    private int id;
+    private final int id;
     private final String title;
     private final int year;
 
@@ -18,5 +18,9 @@ public class Movie {
 
     public int getYear() {
         return year;
+    }
+
+    public int getId() {
+        return id;
     }
 }

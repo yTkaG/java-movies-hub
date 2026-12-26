@@ -1,9 +1,11 @@
 package ru.practicum.moviehub.http;
 
+import com.google.gson.Gson;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ru.practicum.moviehub.model.Movie;
 import ru.practicum.moviehub.store.MoviesStore;
 
 import java.net.URI;
@@ -13,15 +15,16 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Year;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class MoviesApiTest {
     private static final String BASE = "http://localhost:8080";
     private static MoviesServer server;
     private static MoviesStore store;
     private static HttpClient client;
+    private static final Gson gson = new Gson();
 
 
     @BeforeAll
@@ -63,8 +66,8 @@ public class MoviesApiTest {
         assertEquals("application/json; charset=UTF-8", contentTypeHeaderValue,
                 "Content-Type должен содержать формат данных и кодировку");
 
-        String body = resp.body().trim();
-        assertTrue(body.startsWith("[") && body.endsWith("]"),
+        List<Movie> movies = gson.fromJson(resp.body(), new ListOfMoviesTypeToken().getType());
+        assertTrue(movies.isEmpty(),
                 "Ожидается JSON-массив");
     }
 
@@ -85,8 +88,8 @@ public class MoviesApiTest {
         assertEquals("application/json; charset=UTF-8", contentTypeHeaderValue,
                 "Content-Type должен содержать формат данных и кодировку");
 
-        String body = resp.body().trim();
-        assertTrue(body.startsWith("[") && body.endsWith("]"),
+        List<Movie> movies = gson.fromJson(resp.body(), new ListOfMoviesTypeToken().getType());
+        assertTrue(movies.isEmpty(),
                 "Ожидается JSON-массив");
     }
 
@@ -141,12 +144,12 @@ public class MoviesApiTest {
 
         assertEquals(200, resp.statusCode(), "GET /movies должен вернуть 200");
 
-        String respBody = resp.body().trim();
-        assertTrue(respBody.startsWith("[") && respBody.endsWith("]"),
+        List<Movie> movies = gson.fromJson(resp.body(), new ListOfMoviesTypeToken().getType());
+        assertEquals(1, movies.size(),
                 "Ожидается JSON-массив");
-        assertTrue(respBody.contains("\"title\":\"Маяк\""),
+        assertEquals("Маяк", movies.get(0).getTitle(),
                 "Добавленный фильм должен присутствовать в списке");
-        assertTrue(respBody.contains("\"year\":2019"),
+        assertEquals(2019, movies.get(0).getYear(),
                 "Год добавленного фильма должен присутствовать в списке");
     }
 
@@ -180,12 +183,12 @@ public class MoviesApiTest {
 
         assertEquals(200, resp.statusCode(), "GET /movies?year=2010 должен вернуть 200");
 
-        String respBody = resp.body().trim();
-        assertTrue(respBody.startsWith("[") && respBody.endsWith("]"),
+        List<Movie> movies = gson.fromJson(resp.body(), new ListOfMoviesTypeToken().getType());
+        assertEquals(1, movies.size(),
                 "Ожидается JSON-массив");
-        assertTrue(respBody.contains("\"title\":\"Начало\""),
+        assertEquals("Начало", movies.get(0).getTitle(),
                 "Фильм 2010 года должен присутствовать в выдаче");
-        assertTrue(!respBody.contains("Интерстеллар"),
+        assertTrue(movies.stream().noneMatch(m -> "Интерстеллар".equals(m.getTitle())),
                 "Фильм 2014 года не должен присутствовать в выдаче за 2010");
     }
 
@@ -254,7 +257,7 @@ public class MoviesApiTest {
 
     @Test
     void addMovie_whenYearTooFarInFuture_returns422() throws Exception {
-        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + Year.now().getValue() + 1 +"}";
+        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + (Year.now().getValue() + 1) +"}";
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(BASE + "/movies"))
                 .header("Content-Type", "application/json")
@@ -482,8 +485,11 @@ public class MoviesApiTest {
         HttpResponse<String> getAllResp = client.send(getAllReq,
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         assertEquals(200, getAllResp.statusCode(), "GET /movies должен вернуть 200");
-        assertTrue(!getAllResp.body().contains("Маяк"),
-                "Удалённый фильм не должен присутствовать в списке");
+
+        List<Movie> remaining =
+                gson.fromJson(getAllResp.body(), new ListOfMoviesTypeToken().getType());
+        assertTrue(remaining.isEmpty(),
+                "После удаления единственного фильма список должен быть пуст");
     }
 
     @Test
@@ -515,15 +521,19 @@ public class MoviesApiTest {
         assertEquals(204, client.send(deleteReq,
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
 
-        HttpRequest getSecondReq = HttpRequest.newBuilder()
-                .uri(URI.create(BASE + "/movies/" + secondId))
+        HttpRequest getAllReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
                 .GET()
                 .build();
-        HttpResponse<String> secondResp = client.send(getSecondReq,
+        HttpResponse<String> getAllResp = client.send(getAllReq,
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        assertEquals(200, secondResp.statusCode(),
-                "Второй фильм должен остаться доступным после удаления первого");
-        assertTrue(secondResp.body().contains("\"title\":\"Второй\""),
+        assertEquals(200, getAllResp.statusCode(), "GET /movies должен вернуть 200");
+
+        List<Movie> remaining =
+                gson.fromJson(getAllResp.body(), new ListOfMoviesTypeToken().getType());
+        assertEquals(1, remaining.size(),
+                "После удаления первого фильма должен остаться ровно один фильм");
+        assertEquals("Второй",  remaining.get(0).getTitle(),
                 "Ответ должен содержать данные второго фильма");
     }
 

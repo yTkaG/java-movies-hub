@@ -21,8 +21,8 @@ public class MoviesStore {
         return new ArrayList<>(movies.values());
     }
 
-    public Optional<Movie> findById(int id) {
-        return Optional.ofNullable(movies.get(id));
+    public Movie findById(int id) {
+        return movies.get(id);
     }
 
     public boolean remove(int id) {

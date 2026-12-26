@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Year;
 import java.util.List;
+import java.util.Optional;
 
 public class MoviesHandler extends BaseHttpHandler {
     private final MoviesStore store;
@@ -67,11 +68,11 @@ public class MoviesHandler extends BaseHttpHandler {
 
             switch (method) {
                 case "GET":{
-
+                    getById(ex, id);
                     break;
                 }
                 case "DELETE":{
-
+                    deleteById(ex, id);
                     break;
                 }
                 default: {
@@ -140,5 +141,25 @@ public class MoviesHandler extends BaseHttpHandler {
 
         store.add(movie);
         sendJson(ex, 201, gson.toJson(movie));
+    }
+
+    private void getById(HttpExchange ex, int id) throws IOException {
+        Movie movie = store.findById(id);
+
+        if (movie == null) {
+            sendError(ex, 404, "Фильм не найден",
+                    List.of("Фильма под данным ID нет", "Список фильмов может быть пуст"));
+            return;
+        }
+        sendJson(ex, 200, gson.toJson(movie));
+    }
+
+    private void deleteById(HttpExchange ex, int id) throws IOException {
+        if (store.remove(id)) {
+            sendNoContent(ex);
+        } else {
+            sendError(ex, 404, "Фильм не найден",
+                    List.of("Фильма под данным ID нет", "Список фильмов может быть пуст"));
+        }
     }
 }

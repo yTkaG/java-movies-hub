@@ -337,4 +337,259 @@ public class MoviesApiTest {
         assertEquals(501, resp.statusCode(),
                 "PUT /movies должен вернуть 501 (метод не поддерживается)");
     }
+
+    @Test
+    void getMovieById_whenExists_returns200WithMovieJson() throws Exception {
+        int expectedId = store.getId();
+        String body = "{\"title\":\"Начало\",\"year\":2010}";
+        HttpRequest postReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<String> postResp = client.send(postReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(201, postResp.statusCode(), "POST должен вернуть 201");
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + expectedId))
+                .GET()
+                .build();
+        HttpResponse<String> resp = client.send(getReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(200, resp.statusCode(), "GET /movies/{id} для существующего фильма должен вернуть 200");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Content-Type должен быть application/json; charset=UTF-8");
+
+        String respBody = resp.body().trim();
+        assertTrue(respBody.contains("\"id\":" + expectedId),
+                "Ответ должен содержать id=" + expectedId);
+        assertTrue(respBody.contains("\"title\":\"Начало\""),
+                "Ответ должен содержать title фильма");
+        assertTrue(respBody.contains("\"year\":2010"),
+                "Ответ должен содержать year фильма");
+    }
+
+    @Test
+    void getMovieById_whenNotFound_returns404WithErrorJson() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/999"))
+                .GET()
+                .build();
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(404, resp.statusCode(),
+                "GET /movies/999 для несуществующего фильма должен вернуть 404");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Content-Type должен быть application/json; charset=UTF-8");
+
+        String respBody = resp.body().trim();
+        assertTrue(respBody.contains("\"error\""),
+                "Ответ должен содержать поле error");
+    }
+
+    @Test
+    void getMovieById_whenNonNumericId_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/abc"))
+                .GET()
+                .build();
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Нечисловой ID в пути должен вернуть 400");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Content-Type должен быть application/json; charset=UTF-8");
+    }
+
+    @Test
+    void getMovieById_whenIdZero_returns404() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/0"))
+                .GET()
+                .build();
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(404, resp.statusCode(),
+                "GET /movies/0 должен вернуть 404 — фильма с таким ID нет");
+    }
+
+    @Test
+    void getMovieById_afterDeletingIt_returns404() throws Exception {
+        int expectedId = store.getId();
+        String body = "{\"title\":\"Временный\",\"year\":2020}";
+        HttpRequest postReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(postReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest deleteReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + expectedId))
+                .DELETE()
+                .build();
+        assertEquals(204, client.send(deleteReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + expectedId))
+                .GET()
+                .build();
+        HttpResponse<String> resp = client.send(getReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(404, resp.statusCode(),
+                "После удаления GET по тому же ID должен вернуть 404");
+    }
+
+    @Test
+    void deleteMovieById_whenExists_returns204AndRemovesMovie() throws Exception {
+        int expectedId = store.getId();
+        String body = "{\"title\":\"Маяк\",\"year\":2019}";
+        HttpRequest postReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(postReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest deleteReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + expectedId))
+                .DELETE()
+                .build();
+        HttpResponse<String> deleteResp = client.send(deleteReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(204, deleteResp.statusCode(),
+                "DELETE /movies/{id} для существующего фильма должен вернуть 204");
+        assertTrue(deleteResp.body().isEmpty(),
+                "Ответ 204 не должен содержать тело");
+
+        HttpRequest getAllReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .GET()
+                .build();
+        HttpResponse<String> getAllResp = client.send(getAllReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(200, getAllResp.statusCode(), "GET /movies должен вернуть 200");
+        assertTrue(!getAllResp.body().contains("Маяк"),
+                "Удалённый фильм не должен присутствовать в списке");
+    }
+
+    @Test
+    void deleteMovieById_whenExists_doesNotRemoveOtherMovies() throws Exception {
+        int firstId = store.getId();
+        String firstBody = "{\"title\":\"Первый\",\"year\":2010}";
+        HttpRequest postFirst = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(firstBody, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(postFirst,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        int secondId = store.getId();
+        String secondBody = "{\"title\":\"Второй\",\"year\":2011}";
+        HttpRequest postSecond = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(secondBody, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(postSecond,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest deleteReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + firstId))
+                .DELETE()
+                .build();
+        assertEquals(204, client.send(deleteReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest getSecondReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + secondId))
+                .GET()
+                .build();
+        HttpResponse<String> secondResp = client.send(getSecondReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(200, secondResp.statusCode(),
+                "Второй фильм должен остаться доступным после удаления первого");
+        assertTrue(secondResp.body().contains("\"title\":\"Второй\""),
+                "Ответ должен содержать данные второго фильма");
+    }
+
+    @Test
+    void deleteMovieById_whenNotFound_returns404WithErrorJson() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/999"))
+                .DELETE()
+                .build();
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(404, resp.statusCode(),
+                "DELETE /movies/999 для несуществующего фильма должен вернуть 404");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Content-Type должен быть application/json; charset=UTF-8");
+
+        String respBody = resp.body().trim();
+        assertTrue(respBody.contains("\"error\""),
+                "Ответ должен содержать поле error");
+    }
+
+    @Test
+    void deleteMovieById_whenNonNumericId_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/abc"))
+                .DELETE()
+                .build();
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Нечисловой ID в DELETE-запросе должен вернуть 400");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Content-Type должен быть application/json; charset=UTF-8");
+    }
+
+    @Test
+    void deleteMovieById_whenCalledTwice_secondReturns404() throws Exception {
+        int expectedId = store.getId();
+        String body = "{\"title\":\"Одноразовый\",\"year\":2021}";
+        HttpRequest postReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(postReq,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest deleteFirst = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + expectedId))
+                .DELETE()
+                .build();
+        assertEquals(204, client.send(deleteFirst,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest deleteSecond = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies/" + expectedId))
+                .DELETE()
+                .build();
+        HttpResponse<String> secondResp = client.send(deleteSecond,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(404, secondResp.statusCode(),
+                "Повторное удаление того же фильма должно вернуть 404");
+    }
 }

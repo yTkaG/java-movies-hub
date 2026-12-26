@@ -8,9 +8,13 @@ public class MoviesStore {
     private final Map<Integer, Movie> movies = new HashMap<>();
     private int id = 1;
 
-    public void add(String title, int year) {
-        movies.put(id, new Movie(title, year));
+    public void add(Movie movie) {
+        movies.put(id, new Movie(id, movie.getTitle(), movie.getYear()));
         id++;
+    }
+
+    public int getId() {
+        return id;
     }
 
     public List<Movie> getAll() {

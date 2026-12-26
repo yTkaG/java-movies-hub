@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Year;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,12 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class MoviesApiTest {
     private static final String BASE = "http://localhost:8080";
     private static MoviesServer server;
+    private static MoviesStore store;
     private static HttpClient client;
 
 
     @BeforeAll
     static void beforeAll() {
-        server = new MoviesServer(new MoviesStore(), 8080);
+        store = new MoviesStore();
+        server = new MoviesServer(store, 8080);
         client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(2))
                 .build();
@@ -34,7 +37,7 @@ public class MoviesApiTest {
 
     @BeforeEach
     void beforeEach() {
-
+        store.removeAll();
     }
 
     @AfterAll
@@ -46,7 +49,7 @@ public class MoviesApiTest {
     @Test
     void getMovies_whenEmpty_returnsEmptyArray() throws Exception {
         HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(BASE + "/movies")) // !!! Добавьте правильный URI
+                .uri(URI.create(BASE + "/movies"))
                 .GET()
                 .build();
 
@@ -63,5 +66,275 @@ public class MoviesApiTest {
         String body = resp.body().trim();
         assertTrue(body.startsWith("[") && body.endsWith("]"),
                 "Ожидается JSON-массив");
+    }
+
+    @Test
+    void getMoviesByYear_whenEmpty_returnsEmptyArray() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies?year=2026"))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(200, resp.statusCode(), "GET /movies?year=2026 должен вернуть 200");
+
+        String contentTypeHeaderValue =
+                resp.headers().firstValue("Content-Type").orElse("");
+        assertEquals("application/json; charset=UTF-8", contentTypeHeaderValue,
+                "Content-Type должен содержать формат данных и кодировку");
+
+        String body = resp.body().trim();
+        assertTrue(body.startsWith("[") && body.endsWith("]"),
+                "Ожидается JSON-массив");
+    }
+
+    @Test
+    void addMovie_whenValid_returns201WithMovieJson() throws Exception {
+        int expectedId = store.getId();
+        String body = "{\"title\":\"Интерстеллар\",\"year\":2014}";
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(201, resp.statusCode(), "POST /movies с валидными данными должен вернуть 201");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Content-Type должен быть application/json; charset=UTF-8");
+
+        String respBody = resp.body().trim();
+        assertTrue(respBody.contains("\"id\":" + expectedId),
+                "Ответ должен содержать id=" + expectedId);
+        assertTrue(respBody.contains("\"title\":\"Интерстеллар\""),
+                "Ответ должен содержать переданный title");
+        assertTrue(respBody.contains("\"year\":2014"),
+                "Ответ должен содержать переданный year");
+    }
+
+    @Test
+    void addMovie_whenValid_thenGetAllContainsMovie() throws Exception {
+        String body = "{\"title\":\"Маяк\",\"year\":2019}";
+        HttpRequest postReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> postResp =
+                client.send(postReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        assertEquals(201, postResp.statusCode(), "POST должен вернуть 201");
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(getReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(200, resp.statusCode(), "GET /movies должен вернуть 200");
+
+        String respBody = resp.body().trim();
+        assertTrue(respBody.startsWith("[") && respBody.endsWith("]"),
+                "Ожидается JSON-массив");
+        assertTrue(respBody.contains("\"title\":\"Маяк\""),
+                "Добавленный фильм должен присутствовать в списке");
+        assertTrue(respBody.contains("\"year\":2019"),
+                "Год добавленного фильма должен присутствовать в списке");
+    }
+
+    @Test
+    void addMovie_whenValid_thenGetByYearReturnsMatching() throws Exception {
+        String body2010 = "{\"title\":\"Начало\",\"year\":2010}";
+        HttpRequest post2010 = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body2010, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(post2010,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        String body2014 = "{\"title\":\"Интерстеллар\",\"year\":2014}";
+        HttpRequest post2014 = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body2014, StandardCharsets.UTF_8))
+                .build();
+        assertEquals(201, client.send(post2014,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)).statusCode());
+
+        HttpRequest getReq = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies?year=2010"))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(getReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(200, resp.statusCode(), "GET /movies?year=2010 должен вернуть 200");
+
+        String respBody = resp.body().trim();
+        assertTrue(respBody.startsWith("[") && respBody.endsWith("]"),
+                "Ожидается JSON-массив");
+        assertTrue(respBody.contains("\"title\":\"Начало\""),
+                "Фильм 2010 года должен присутствовать в выдаче");
+        assertTrue(!respBody.contains("Интерстеллар"),
+                "Фильм 2014 года не должен присутствовать в выдаче за 2010");
+    }
+
+    @Test
+    void addMovie_whenNoContentType_returns415() throws Exception {
+        String body = "{\"title\":\"Мстители: Финал\",\"year\":2019}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(415, resp.statusCode(),
+                "Без заголовка Content-Type: application/json должен вернуться 415");
+    }
+
+    @Test
+    void addMovie_whenInvalidJson_returns400() throws Exception {
+        String body = "{not a json}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Некорректный JSON должен вернуть 400");
+    }
+
+    @Test
+    void addMovie_whenBlankTitle_returns422() throws Exception {
+        String body = "{\"title\":\"   \",\"year\":2026}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(422, resp.statusCode(),
+                "Пустое/пробельное название должно вернуть 422");
+    }
+
+    @Test
+    void addMovie_whenYearTooOld_returns422() throws Exception {
+        String body = "{\"title\":\"Старый фильм\",\"year\":1800}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(422, resp.statusCode(),
+                "Год меньше 1888 должен вернуть 422");
+    }
+
+    @Test
+    void addMovie_whenYearTooFarInFuture_returns422() throws Exception {
+        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + Year.now().getValue() + 1 +"}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(422, resp.statusCode(),
+                "Год больше текущего+1 должен вернуть 422");
+    }
+
+    @Test
+    void getMoviesByYear_whenNonNumeric_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies?year=abc"))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Нечисловое значение year должно вернуть 400");
+    }
+
+    @Test
+    void getMoviesByYear_whenWrongParamName_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies?foo=2020"))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Некорректное имя query-параметра должно вернуть 400");
+    }
+
+    @Test
+    void getMoviesByYear_whenEmptyYearValue_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies?year="))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Пустое значение year должно вернуть 400");
+    }
+
+    @Test
+    void getMoviesByYear_whenExtraParams_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies?year=2020&other=1"))
+                .GET()
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Дополнительные query-параметры должны вернуть 400");
+    }
+
+    @Test
+    void movies_whenUnsupportedMethod_returns501() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .PUT(HttpRequest.BodyPublishers.noBody())
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(501, resp.statusCode(),
+                "PUT /movies должен вернуть 501 (метод не поддерживается)");
     }
 }

@@ -58,7 +58,7 @@ public class MoviesHandler extends BaseHttpHandler {
 
         if (splitStrings.length == 2) {
             switch (method) {
-                case "GET":{
+                case "GET": {
                     if (query == null || query.isEmpty()) {
                         sendJson(ex, 200, gson.toJson(store.getAll()));
                     } else {
@@ -66,7 +66,7 @@ public class MoviesHandler extends BaseHttpHandler {
                     }
                     break;
                 }
-                case "POST":{
+                case "POST": {
                     addMovie(ex);
                     break;
                 }
@@ -85,11 +85,11 @@ public class MoviesHandler extends BaseHttpHandler {
             }
 
             switch (method) {
-                case "GET":{
+                case "GET": {
                     getById(ex, id);
                     break;
                 }
-                case "DELETE":{
+                case "DELETE": {
                     deleteById(ex, id);
                     break;
                 }
@@ -149,7 +149,7 @@ public class MoviesHandler extends BaseHttpHandler {
         }
 
         store.add(new Movie(store.getId(), movie.getTitle(), movie.getYear()));
-        sendJson(ex, 201, gson.toJson(store.findById(store.getId()-1)));
+        sendJson(ex, 201, gson.toJson(store.findById(store.getId() - 1)));
     }
 
     private void getById(HttpExchange ex, int id) throws IOException {

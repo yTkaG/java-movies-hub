@@ -17,33 +17,6 @@ import java.util.Set;
 public class MoviesHandler extends BaseHttpHandler {
     private final MoviesStore store;
 
-    protected static final List<String> PATH_NOT_FOUND = List.of(
-            "Ожидается путь /movies",
-            "Ожидается путь /movies/{id}",
-            "Фильма под данным ID нет",
-            "Список фильмов может быть пуст");
-
-    protected static final List<String> INVALID_METHOD = List.of(
-            "Ожидается метод GET",
-            "Ожидается метод POST",
-            "Ожидается метод DELETE");
-
-    protected static final List<String> BAD_REQUEST = List.of(
-            "В пути ожидается ID фильма",
-            "ID должно быть целым числом",
-            "Ожидается строка вида year=YYYY без дополнительных параметров",
-            "Год должен быть целым числом",
-            "Тело запроса должно содержать корректный JSON");
-
-    protected static final List<String> UNSUPPORTED_MEDIA_TYPE = List.of(
-            "В заголовке ожидается Content-Type application/json");
-
-    protected static final List<String> VALIDATION_ERROR = List.of(
-            "название не должно быть пустым",
-            "название не должно превышать 100 символов",
-            "год должен быть между 1888 и %d");
-
-
     public MoviesHandler(MoviesStore store) {
         this.store = store;
     }
@@ -163,7 +136,7 @@ public class MoviesHandler extends BaseHttpHandler {
             return;
         }
 
-        if (isBodyValid(ex, jsonElement)) {
+        if (isBodyValid(jsonElement)) {
             sendError(ex, 422, "Ошибка валидации",
                     List.of("Тело запроса должно быть JSON-объектом с полями \"title\" (строка) и \"year\" (число)"));
             return;
@@ -204,7 +177,7 @@ public class MoviesHandler extends BaseHttpHandler {
         }
     }
 
-    private boolean isBodyValid(HttpExchange ex, JsonElement jsonElement) throws IOException {
+    private boolean isBodyValid(JsonElement jsonElement) {
         Set<String> allowed = Set.of("title", "year");
 
         JsonObject jsonObject = jsonElement.getAsJsonObject();

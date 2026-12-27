@@ -216,8 +216,8 @@ public class MoviesApiTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                 .build();
 
-        HttpResponse<String> resp =
-                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> resp;
+        resp = client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
         assertEquals(400, resp.statusCode(),
                 "Некорректный JSON должен вернуть 400");
@@ -240,6 +240,58 @@ public class MoviesApiTest {
     }
 
     @Test
+    void addMovie_when101Symbols_returns422() throws Exception {
+        String body = "{\"title\":\"" + "f".repeat(101) + "\",\"year\":2026}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(422, resp.statusCode(),
+                "Название в 101 символ должно вернуть 422");
+    }
+
+    @Test
+    void addMovie_whenEmptyBody_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "Пустое тело должно возвращать 400");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Ответ должен содержать JSON-ошибку");
+    }
+
+    @Test
+    void addMovie_whenJsonNullBody_returns400() throws Exception {
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("null", StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "JSON null должно возвращать 400");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Ответ должен содержать JSON-ошибку");
+    }
+
+    @Test
     void addMovie_whenYearTooOld_returns422() throws Exception {
         String body = "{\"title\":\"Старый фильм\",\"year\":1800}";
         HttpRequest req = HttpRequest.newBuilder()
@@ -257,7 +309,7 @@ public class MoviesApiTest {
 
     @Test
     void addMovie_whenYearTooFarInFuture_returns422() throws Exception {
-        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + (Year.now().getValue() + 1) + "}";
+        String body = "{\"title\":\"Фильм из будущего\",\"year\":" + (Year.now().getValue() + 2) + "}";
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(BASE + "/movies"))
                 .header("Content-Type", "application/json")
@@ -328,7 +380,7 @@ public class MoviesApiTest {
     }
 
     @Test
-    void movies_whenUnsupportedMethod_returns501() throws Exception {
+    void movies_whenUnsupportedMethod_returns405() throws Exception {
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(BASE + "/movies"))
                 .PUT(HttpRequest.BodyPublishers.noBody())
@@ -337,8 +389,8 @@ public class MoviesApiTest {
         HttpResponse<String> resp =
                 client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
-        assertEquals(501, resp.statusCode(),
-                "PUT /movies должен вернуть 501 (метод не поддерживается)");
+        assertEquals(405, resp.statusCode(),
+                "PUT /movies должен вернуть 405 (метод не поддерживается)");
     }
 
     @Test

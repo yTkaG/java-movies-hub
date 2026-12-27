@@ -1,5 +1,8 @@
 package ru.practicum.moviehub.http;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.sun.net.httpserver.HttpExchange;
 import ru.practicum.moviehub.model.Movie;
@@ -9,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Year;
 import java.util.List;
+import java.util.Set;
 
 public class MoviesHandler extends BaseHttpHandler {
     private final MoviesStore store;
@@ -52,7 +56,7 @@ public class MoviesHandler extends BaseHttpHandler {
         String[] splitStrings = path.split("/");
 
         if (splitStrings.length < 2 || !"movies".equals(splitStrings[1])) {
-            sendError(ex, 404, "Путь не найден", PATH_NOT_FOUND);
+            sendError(ex, 404, "Путь не найден", List.of("Ожидается путь /movies"));
             return;
         }
 
@@ -71,7 +75,8 @@ public class MoviesHandler extends BaseHttpHandler {
                     break;
                 }
                 default: {
-                    sendError(ex, 501, "Метод не поддерживается для этого URL", INVALID_METHOD);
+                    sendError(ex, 405, "Метод не поддерживается для этого URL",
+                            List.of("Ожидается метод GET", "Ожидается метод POST"));
                 }
             }
         } else if (splitStrings.length == 3) {
@@ -80,7 +85,7 @@ public class MoviesHandler extends BaseHttpHandler {
             try {
                 id = Integer.parseInt(splitStrings[2]);
             } catch (NumberFormatException e) {
-                sendError(ex, 400, "Некорректный ID", BAD_REQUEST);
+                sendError(ex, 400, "Некорректный ID", List.of("ID должно быть целым числом"));
                 return;
             }
 
@@ -94,12 +99,13 @@ public class MoviesHandler extends BaseHttpHandler {
                     break;
                 }
                 default: {
-                    sendError(ex, 501, "Метод не поддерживается для этого URL", INVALID_METHOD);
+                    sendError(ex, 405, "Метод не поддерживается для этого URL",
+                            List.of("Ожидается метод GET", "Ожидается метод DELETE"));
                 }
             }
 
         } else {
-            sendError(ex, 404, "Путь не найден", PATH_NOT_FOUND);
+            sendError(ex, 404, "Путь не найден", List.of("Ожидается путь /movies/{id}"));
         }
     }
 
@@ -107,15 +113,16 @@ public class MoviesHandler extends BaseHttpHandler {
         int year;
 
         String[] parts = query.split("=", 2);
-        if (!"year".equals(parts[0]) || parts[1].isEmpty() || parts[1].contains("&")) {
-            sendError(ex, 400, "Некорректный query-параметр", BAD_REQUEST);
+        if (parts.length !=2 || !"year".equals(parts[0]) || parts[1].isEmpty() || parts[1].contains("&")) {
+            sendError(ex, 400, "Некорректный query-параметр",
+                    List.of("Ожидается строка вида year=YYYY без дополнительных параметров"));
             return;
         }
 
         try {
             year = Integer.parseInt(parts[1]);
         } catch (NumberFormatException e) {
-            sendError(ex, 400, "Некорректный параметр year", BAD_REQUEST);
+            sendError(ex, 400, "Некорректный параметр year", List.of("Год должен быть целым числом"));
             return;
         }
 
@@ -124,27 +131,54 @@ public class MoviesHandler extends BaseHttpHandler {
 
     private void addMovie(HttpExchange ex) throws IOException {
         String contentType = ex.getRequestHeaders().getFirst("Content-Type");
-        if (contentType == null || !contentType.toLowerCase().contains("application/json")) {
-            sendError(ex, 415, "Unsupported Media Type", UNSUPPORTED_MEDIA_TYPE);
+
+        if (contentType == null) {
+            sendError(ex, 415, "Unsupported Media Type",
+                    List.of("В заголовке ожидается Content-Type application/json"));
+            return;
+        }
+
+        String type = contentType.split(";", 2)[0].trim();
+
+        if (!"application/json".equalsIgnoreCase(type)) {
+            sendError(ex, 415, "Unsupported Media Type",
+                    List.of("В заголовке ожидается Content-Type application/json"));
             return;
         }
 
         String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 
-        Movie movie;
+        JsonElement jsonElement;
         try {
-            movie = gson.fromJson(body, Movie.class);
+            jsonElement = JsonParser.parseString(body);
         } catch (JsonSyntaxException e) {
-            sendError(ex, 400, "Некорректный JSON", BAD_REQUEST);
+            sendError(ex, 400, "Некорректный JSON",
+                    List.of("Тело запроса должно содержать корректный JSON"));
             return;
         }
 
+        if (!jsonElement.isJsonObject()) {
+            sendError(ex, 400, "Некорректный JSON",
+                    List.of("Тело запроса должно содержать корректный JSON"));
+            return;
+        }
+
+        if (isBodyValid(ex, jsonElement)) {
+            sendError(ex, 422, "Ошибка валидации",
+                    List.of("Тело запроса должно быть JSON-объектом с полями \"title\" (строка) и \"year\" (число)"));
+            return;
+        }
+
+        Movie movie = gson.fromJson(body, Movie.class);
+
         String title = movie.getTitle();
-        int maxYear = Year.now().getValue();
+        int maxYear = Year.now().getValue() + 1;
 
         if (title == null || title.isBlank() || title.length() > 100
                 || movie.getYear() < 1888 || movie.getYear() > maxYear) {
-            sendError(ex, 422, "Ошибка валидации", VALIDATION_ERROR);
+            sendError(ex, 422, "Ошибка валидации",
+                    List.of("\"title\" должен содержать не более 100 символов или быть пустым",
+                            "\"year\" должен быть между 1888 и " + maxYear));
             return;
         }
 
@@ -156,7 +190,7 @@ public class MoviesHandler extends BaseHttpHandler {
         Movie movie = store.findById(id);
 
         if (movie == null) {
-            sendError(ex, 404, "Фильм не найден", PATH_NOT_FOUND);
+            sendError(ex, 404, "Фильм не найден", List.of("Фильма под данным ID нет"));
             return;
         }
         sendJson(ex, 200, gson.toJson(movie));
@@ -166,7 +200,28 @@ public class MoviesHandler extends BaseHttpHandler {
         if (store.remove(id)) {
             sendNoContent(ex);
         } else {
-            sendError(ex, 404, "Фильм не найден", PATH_NOT_FOUND);
+            sendError(ex, 404, "Фильм не найден", List.of("Фильма под данным ID нет"));
         }
+    }
+
+    private boolean isBodyValid(HttpExchange ex, JsonElement jsonElement) throws IOException {
+        Set<String> allowed = Set.of("title", "year");
+
+        JsonObject jsonObject = jsonElement.getAsJsonObject();
+
+        if (!jsonObject.keySet().equals(allowed)) {
+            return true;
+        }
+
+        JsonElement title = jsonObject.get("title");
+        if (title == null || !title.isJsonPrimitive() || !title.getAsJsonPrimitive().isString()) {
+            return true;
+        }
+
+        JsonElement year = jsonObject.get("year");
+        if (year == null || !year.isJsonPrimitive() || !year.getAsJsonPrimitive().isNumber()) {
+            return true;
+        }
+        return false;
     }
 }

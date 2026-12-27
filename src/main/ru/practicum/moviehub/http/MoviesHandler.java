@@ -1,14 +1,14 @@
 package ru.practicum.moviehub.http;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
+import com.google.gson.*;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import com.sun.net.httpserver.HttpExchange;
 import ru.practicum.moviehub.model.Movie;
 import ru.practicum.moviehub.store.MoviesStore;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.time.Year;
 import java.util.List;
@@ -20,6 +20,9 @@ public class MoviesHandler extends BaseHttpHandler {
     public MoviesHandler(MoviesStore store) {
         this.store = store;
     }
+
+    private static final TypeAdapter<JsonElement> JSON_ELEMENT_ADAPTER =
+            new Gson().getAdapter(JsonElement.class);
 
     @Override
     public void handle(HttpExchange ex) throws IOException {
@@ -123,14 +126,14 @@ public class MoviesHandler extends BaseHttpHandler {
 
         JsonElement jsonElement;
         try {
-            jsonElement = JsonParser.parseString(body);
-        } catch (JsonSyntaxException e) {
+            jsonElement = parseStrictJson(body);
+        } catch (JsonParseException | IOException e) {
             sendError(ex, 400, "Некорректный JSON",
                     List.of("Тело запроса должно содержать корректный JSON"));
             return;
         }
 
-        if (!jsonElement.isJsonObject()) {
+        if (!jsonElement.isJsonObject() || jsonElement.isJsonNull()) {
             sendError(ex, 400, "Некорректный JSON",
                     List.of("Тело запроса должно содержать корректный JSON"));
             return;
@@ -142,16 +145,38 @@ public class MoviesHandler extends BaseHttpHandler {
             return;
         }
 
-        Movie movie = gson.fromJson(body, Movie.class);
+        Movie movie;
+
+        try {
+            movie = gson.fromJson(body, Movie.class);
+        } catch (Exception e) {
+            movie = null;
+        }
+
+        if (movie == null) {
+            sendError(ex, 400, "Некорректный JSON",
+                    List.of("Тело запроса должно содержать корректный JSON"));
+            return;
+        }
 
         String title = movie.getTitle();
         int maxYear = Year.now().getValue() + 1;
 
-        if (title == null || title.isBlank() || title.length() > 100
-                || movie.getYear() < 1888 || movie.getYear() > maxYear) {
+        if (title == null || title.isBlank()) {
             sendError(ex, 422, "Ошибка валидации",
-                    List.of("\"title\" должен содержать не более 100 символов или быть пустым",
-                            "\"year\" должен быть между 1888 и " + maxYear));
+                    List.of("\"title\" не должен быть пустым"));
+            return;
+        }
+
+        if (title.length() > 100) {
+            sendError(ex, 422, "Ошибка валидации",
+                    List.of("\"title\" должен содержать не более 100 символов"));
+            return;
+        }
+
+        if (movie.getYear() < 1888 || movie.getYear() > maxYear) {
+            sendError(ex, 422, "Ошибка валидации",
+                    List.of("\"year\" должен быть между 1888 и " + maxYear));
             return;
         }
 
@@ -195,6 +220,22 @@ public class MoviesHandler extends BaseHttpHandler {
         if (year == null || !year.isJsonPrimitive() || !year.getAsJsonPrimitive().isNumber()) {
             return true;
         }
+
+        try {
+            Integer.parseInt(year.getAsJsonPrimitive().getAsString());
+        } catch (NumberFormatException e) {
+            return true;
+        }
         return false;
+    }
+
+    private static JsonElement parseStrictJson(String body) throws IOException {
+        JsonReader reader = new JsonReader(new StringReader(body));
+        reader.setLenient(false);
+        JsonElement element = JSON_ELEMENT_ADAPTER.read(reader);
+        if (reader.peek() != JsonToken.END_DOCUMENT) {
+            throw new JsonSyntaxException("");
+        }
+        return element;
     }
 }

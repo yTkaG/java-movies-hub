@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ru.practicum.moviehub.api.ErrorResponse;
 import ru.practicum.moviehub.model.Movie;
 import ru.practicum.moviehub.store.MoviesStore;
 
@@ -253,6 +254,12 @@ public class MoviesApiTest {
 
         assertEquals(422, resp.statusCode(),
                 "Название в 101 символ должно вернуть 422");
+
+        ErrorResponse er = gson.fromJson(resp.body(), ErrorResponse.class);
+        assertEquals(
+                "\"title\" должен содержать не более 100 символов",
+                er.getDetails().getFirst(),
+                "details должно содержать сообщение про длину title");
     }
 
     @Test
@@ -320,7 +327,23 @@ public class MoviesApiTest {
                 client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
 
         assertEquals(422, resp.statusCode(),
-                "Год больше текущего+1 должен вернуть 422");
+                "Год больше текущего+2 должен вернуть 422");
+    }
+
+    @Test
+    void addMovie_whenYearPlusOne_returns422() throws Exception {
+        String body = "{\"title\":\"Фильм\",\"year\":" + (Year.now().getValue() + 1) + "}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp =
+                client.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(201, resp.statusCode(),
+                "Год больше текущего+1 должен вернуть 201");
     }
 
     @Test
@@ -653,5 +676,44 @@ public class MoviesApiTest {
 
         assertEquals(404, secondResp.statusCode(),
                 "Повторное удаление того же фильма должно вернуть 404");
+    }
+
+    @Test
+    void addMovie_whenUnquotedJson_returns400() throws Exception {
+        // Нестандартный JSON (одинарные кавычки, ключи без кавычек) не должен приниматься.
+        String body = "{title:'Фильм',year:2000}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(400, resp.statusCode(),
+                "JSON ({title:'...',year:2000}) должен возвращать 400");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Ответ должен содержать JSON-ошибку");
+    }
+
+    @Test
+    void addMovie_whenDecimalYear_returns422() throws Exception {
+        String body = "{\"title\":\"Фильм\",\"year\":2000.5}";
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(BASE + "/movies"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> resp = client.send(req,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+        assertEquals(422, resp.statusCode(),
+                "Дробный год должен возвращать 422");
+        assertEquals("application/json; charset=UTF-8",
+                resp.headers().firstValue("Content-Type").orElse(""),
+                "Ответ должен содержать JSON-ошибку");
     }
 }

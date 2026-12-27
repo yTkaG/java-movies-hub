@@ -113,7 +113,7 @@ public class MoviesHandler extends BaseHttpHandler {
         int year;
 
         String[] parts = query.split("=", 2);
-        if (parts.length !=2 || !"year".equals(parts[0]) || parts[1].isEmpty() || parts[1].contains("&")) {
+        if (parts.length != 2 || !"year".equals(parts[0]) || parts[1].isEmpty() || parts[1].contains("&")) {
             sendError(ex, 400, "Некорректный query-параметр",
                     List.of("Ожидается строка вида year=YYYY без дополнительных параметров"));
             return;
